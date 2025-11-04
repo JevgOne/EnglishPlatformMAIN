@@ -1,0 +1,339 @@
+// English Adult Services Platform Database Schema
+// Based on EROSKO_PROJECT_SPECIFICATION.md
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ========================================
+// ENUMS
+// ========================================
+
+enum UserRole {
+  USER
+  ADVERTISER
+  ADMIN
+}
+
+enum ProfileType {
+  INDIVIDUAL  // Individual service provider
+  BUSINESS    // Business/establishment
+}
+
+enum Category {
+  ESCORT          // Girls for sex / Escorts
+  MASSAGE         // Erotic Massage
+  BDSM            // BDSM Services
+  ONLINE          // Online services (cam, phone sex, etc.)
+  ESTABLISHMENT   // Adult establishments (clubs, salons, etc.)
+}
+
+enum ProfileStatus {
+  DRAFT
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REJECTED
+}
+
+enum EstablishmentType {
+  SALON
+  CLUB
+  BROTHEL
+  STUDIO
+  SWINGERS_CLUB
+  NIGHT_CLUB
+  STRIP_CLUB
+}
+
+enum ServiceCategory {
+  ESCORT          // 28 escort/sex services
+  MASSAGE         // 16 massage services
+  MASSAGE_EXTRA   // 7 extra services for masseuses
+  BDSM            // 14 BDSM services
+  ONLINE          // 30 online services
+}
+
+// ========================================
+// CORE MODELS
+// ========================================
+
+model User {
+  id               String   @id @default(cuid())
+  phoneNumber      String   @unique
+  phoneNormalized  String   // E.164 format for searching
+  email            String?  @unique
+  passwordHash     String
+  name             String?
+
+  role             UserRole @default(USER)
+  emailVerified    Boolean  @default(false)
+  phoneVerified    Boolean  @default(false)
+
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  lastLoginAt      DateTime?
+
+  // Relations
+  profiles         Profile[]
+  businesses       Business[]
+  reviews          Review[]
+
+  @@index([phoneNumber])
+  @@index([phoneNormalized])
+  @@index([email])
+}
+
+model Profile {
+  id               String        @id @default(cuid())
+  userId           String
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Basic Information
+  type             ProfileType
+  category         Category
+  name             String
+  stageName        String?
+  slug             String        @unique
+  age              Int
+  description      String?       @default("")
+
+  // Location
+  city             String
+  district         String?
+  location         String?       // Display location (approximate)
+  latitude         Float?
+  longitude        Float?
+
+  // Contact
+  phoneNumber      String
+  email            String?
+  website          String?
+  whatsapp         String?
+
+  // Physical Attributes (for INDIVIDUAL profiles)
+  height           Int?          // cm
+  weight           Int?          // kg
+  measurements     String?       // e.g., "90-60-90"
+  hairColor        String?
+  eyeColor         String?
+  bodyType         String?
+  ethnicity        String?
+
+  // Pricing
+  priceRange       String?       // e.g., "100-200"
+  priceCurrency    String        @default("EUR")
+
+  // Status & Metadata
+  status           ProfileStatus @default(DRAFT)
+  featured         Boolean       @default(false)
+  verified         Boolean       @default(false)
+
+  // Stats
+  viewCount        Int           @default(0)
+  contactClicks    Int           @default(0)
+  rating           Float         @default(0.0)
+  reviewCount      Int           @default(0)
+
+  // Timestamps
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  publishedAt      DateTime?
+
+  // Relations
+  photos           ProfilePhoto[]
+  services         ProfileService[]
+  reviews          Review[]
+  businessId       String?
+  business         Business?     @relation(fields: [businessId], references: [id])
+
+  @@index([userId])
+  @@index([category])
+  @@index([city])
+  @@index([status])
+  @@index([slug])
+}
+
+model ProfilePhoto {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  url         String
+  filename    String
+  order       Int      @default(0)
+  isPrimary   Boolean  @default(false)
+
+  uploadedAt  DateTime @default(now())
+
+  @@index([profileId])
+}
+
+model Business {
+  id               String             @id @default(cuid())
+  userId           String
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Basic Information
+  name             String
+  slug             String             @unique
+  type             EstablishmentType
+  description      String?
+
+  // Location
+  address          String
+  city             String
+  latitude         Float?
+  longitude        Float?
+
+  // Contact
+  phoneNumber      String
+  email            String?
+  website          String?
+
+  // Business Details
+  openingHours     String?            // JSON string
+  amenities        String?            // JSON array
+  staffCount       Int?
+
+  // Status & Metadata
+  status           ProfileStatus      @default(DRAFT)
+  featured         Boolean            @default(false)
+  verified         Boolean            @default(false)
+
+  // Stats
+  viewCount        Int                @default(0)
+  rating           Float              @default(0.0)
+  reviewCount      Int                @default(0)
+
+  // Timestamps
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  // Relations
+  photos           BusinessPhoto[]
+  profiles         Profile[]          // Staff/workers at this business
+  services         BusinessService[]
+  reviews          Review[]
+
+  @@index([userId])
+  @@index([city])
+  @@index([type])
+  @@index([slug])
+}
+
+model BusinessPhoto {
+  id          String   @id @default(cuid())
+  businessId  String
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  url         String
+  filename    String
+  order       Int      @default(0)
+  isPrimary   Boolean  @default(false)
+
+  uploadedAt  DateTime @default(now())
+
+  @@index([businessId])
+}
+
+// ========================================
+// SERVICES SYSTEM
+// ========================================
+
+model Service {
+  id          String             @id @default(cuid())
+  name        String             @unique
+  nameEn      String
+  category    ServiceCategory
+  description String?
+  icon        String?            // Lucide icon name
+  order       Int                @default(0)
+  active      Boolean            @default(true)
+
+  createdAt   DateTime           @default(now())
+
+  // Relations
+  profiles    ProfileService[]
+  businesses  BusinessService[]
+
+  @@index([category])
+  @@index([name])
+}
+
+model ProfileService {
+  id        String   @id @default(cuid())
+  profileId String
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  serviceId String
+  service   Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  price     Float?
+  notes     String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([profileId, serviceId])
+  @@index([profileId])
+  @@index([serviceId])
+}
+
+model BusinessService {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  serviceId  String
+  service    Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  createdAt  DateTime @default(now())
+
+  @@unique([businessId, serviceId])
+  @@index([businessId])
+  @@index([serviceId])
+}
+
+// ========================================
+// REVIEWS SYSTEM
+// ========================================
+
+model Review {
+  id            String   @id @default(cuid())
+
+  // Author (can be anonymous)
+  userId        String?
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  authorName    String
+  isAnonymous   Boolean  @default(false)
+
+  // Target (either profile or business)
+  profileId     String?
+  profile       Profile? @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  businessId    String?
+  business      Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  // Content
+  rating        Int      // 1-5 stars
+  reviewText    String?
+
+  // Status
+  status        String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  helpful       Int      @default(0)
+  notHelpful    Int      @default(0)
+
+  // Admin response
+  adminResponse String?
+
+  // Timestamps
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([profileId])
+  @@index([businessId])
+  @@index([userId])
+  @@index([status])
+}
